@@ -320,7 +320,10 @@ valid dates and references, and payments minus deductions equal to the total.
 Only configured exact sender addresses with Gmail DKIM/DMARC authentication
 are accepted. Unreadable or mismatching documents receive
 `PLT-Remittance-Needs-Review`; remove that label after resolving the cause.
-Transient API failures remain unlabeled and retry on the next run.
+Transient API failures remain unlabeled and retry on the next run. PLT often
+dates an advice with its payment run a few days after sending it: a remittance
+dated up to 14 days ahead stays unlabeled ("waiting until then") and is applied
+by the first run on or after that date; further ahead needs review.
 
 PI lines match an invoice number AND PO. Fully paid rows are marked PAID,
 hidden from the visible/exported statement and excluded from totals. They

@@ -172,3 +172,13 @@ test('an unsupported remittance line names the line and the failing field', asyn
     ],
   }), /invalid or unsupported line 2 \(reference "268"\): po "Returns"/);
 });
+
+test('future-dated remittances wait for their date unless implausibly far ahead', async () => {
+  const { remittanceTiming, EXTRACTION_SYSTEM } = await import('../process-plt-remittances.mjs');
+  assert.equal(remittanceTiming('2026-11-25', '2026-11-25'), 'apply');
+  assert.equal(remittanceTiming('2026-11-20', '2026-11-25'), 'apply');
+  assert.equal(remittanceTiming('2026-11-27', '2026-11-25'), 'wait');
+  assert.equal(remittanceTiming('2026-12-09', '2026-11-25'), 'wait');
+  assert.equal(remittanceTiming('2026-12-10', '2026-11-25'), 'too-far-ahead');
+  assert.match(EXTRACTION_SYSTEM, /10-digit PO/);
+});
