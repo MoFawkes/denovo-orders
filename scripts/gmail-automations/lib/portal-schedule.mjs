@@ -1,13 +1,8 @@
 // Decides whether an hourly (scheduled) run may submit to the Portal.
-// PORTAL_SCHEDULED_ENABLED is the explicit switch: '1' on, '0' off. With
-// neither set, submission is allowed only up to and including the trial end
-// date (YYYY-MM-DD, Europe/London), so a trial switches itself off.
-export function scheduledSubmissionEnabled(env, now = new Date()) {
-  const flag = String(env.PORTAL_SCHEDULED_ENABLED ?? '').trim();
-  if (flag === '1') return true;
-  if (flag === '0') return false;
-  const until = String(env.PORTAL_SCHEDULED_TRIAL_UNTIL ?? '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) return false;
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
-  return today <= until;
+// Scheduled submission is on by default (the November 2026 trial week was
+// signed off). Set the repository variable PORTAL_SCHEDULED_ENABLED to '0'
+// as a kill switch to stop hourly runs submitting; any other value, or no
+// value, leaves it on.
+export function scheduledSubmissionEnabled(env) {
+  return String(env.PORTAL_SCHEDULED_ENABLED ?? '').trim() !== '0';
 }
