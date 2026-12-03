@@ -69,7 +69,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       draft_result: ${{ steps.draft.outcome }}
-      has_handoff: ${{ steps.handoff.outputs.artifact-id != '' }}
+      has_handoff: ${{ steps.handoff_check.outputs.has_handoff }}
     concurrency:
       group: gmail-automations
       cancel-in-progress: false
@@ -120,6 +120,18 @@ jobs:
           PORTAL_HANDOFF_DIR: ${{ runner.temp }}/portal-handoff
           INVOICE_START: ${{ github.event_name == 'workflow_dispatch' && inputs.invoice_start || '' }}
         run: node scripts/gmail-automations/draft-packing-list.mjs
+
+      - name: Check for fresh Portal handoff
+        id: handoff_check
+        if: ${{ steps.draft.outcome == 'success' }}
+        env:
+          PORTAL_HANDOFF_DIR: ${{ runner.temp }}/portal-handoff
+          PORTAL_SCHEDULED_ENABLED: ${{ vars.PORTAL_SCHEDULED_ENABLED }}
+        run: |
+          count=$(find "$PORTAL_HANDOFF_DIR" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l)
+          if [ "$count" -gt 0 ]; then has=true; else has=false; fi
+          echo "has_handoff=$has" >> "$GITHUB_OUTPUT"
+          echo "Fresh Portal handoffs: $count (has_handoff=$has); PORTAL_SCHEDULED_ENABLED='${PORTAL_SCHEDULED_ENABLED}' (blank means on)"
 
       - name: Upload fresh Portal handoff
         id: handoff
