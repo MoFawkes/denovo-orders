@@ -48,6 +48,13 @@ on:
           Leave blank to use this run's own manifest as normal.
         type: string
         default: ''
+      portal_manifest:
+        description: >-
+          Recovery only: a full hand-built Portal handoff manifest (JSON) for
+          submit-one, e.g. to correct a misread docket while keeping its
+          invoice number. Leave blank normally.
+        type: string
+        default: ''
 
 env:
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run || inputs.plt_invoice_preview) && '1' || '0' }}
@@ -235,6 +242,12 @@ jobs:
           path: ${{ runner.temp }}/portal-handoff
           run-id: ${{ inputs.portal_run_id || github.run_id }}
           github-token: ${{ github.token }}
+      - name: Write recovery Portal handoff
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.portal_manifest != '' }}
+        env:
+          PORTAL_MANIFEST: ${{ inputs.portal_manifest }}
+          PORTAL_HANDOFF_DIR: ${{ runner.temp }}/portal-handoff
+        run: node scripts/gmail-automations/write-recovery-manifest.mjs
       - name: Run ISC Portal automation
         env:
           PORTAL_RUN_MODE: ${{ github.event_name == 'schedule' && 'scheduled' || inputs.portal_mode }}
