@@ -375,7 +375,7 @@ async function main() {
   }
   if (mode === 'validate-config') return;
   if (mode === 'scheduled' && !scheduledSubmissionEnabled(process.env)) {
-    console.log('Scheduled Portal submission is disabled pending operational sign-off.');
+    console.log('Scheduled Portal submission is disabled (PORTAL_SCHEDULED_ENABLED=0).');
     return;
   }
   const manifests = await loadManifests(

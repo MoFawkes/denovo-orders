@@ -48,6 +48,13 @@ on:
           Leave blank to use this run's own manifest as normal.
         type: string
         default: ''
+      portal_manifest:
+        description: >-
+          Recovery only: a full hand-built Portal handoff manifest (JSON) for
+          submit-one, e.g. to correct a misread docket while keeping its
+          invoice number. Leave blank normally.
+        type: string
+        default: ''
 
 env:
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run || inputs.plt_invoice_preview) && '1' || '0' }}
@@ -62,7 +69,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       draft_result: ${{ steps.draft.outcome }}
-      has_handoff: ${{ steps.handoff.outputs.artifact-id != '' }}
+      has_handoff: ${{ steps.handoff_check.outputs.has_handoff }}
     concurrency:
       group: gmail-automations
       cancel-in-progress: false
@@ -113,6 +120,18 @@ jobs:
           PORTAL_HANDOFF_DIR: ${{ runner.temp }}/portal-handoff
           INVOICE_START: ${{ github.event_name == 'workflow_dispatch' && inputs.invoice_start || '' }}
         run: node scripts/gmail-automations/draft-packing-list.mjs
+
+      - name: Check for fresh Portal handoff
+        id: handoff_check
+        if: ${{ steps.draft.outcome == 'success' }}
+        env:
+          PORTAL_HANDOFF_DIR: ${{ runner.temp }}/portal-handoff
+          PORTAL_SCHEDULED_ENABLED: ${{ vars.PORTAL_SCHEDULED_ENABLED }}
+        run: |
+          count=$(find "$PORTAL_HANDOFF_DIR" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l)
+          if [ "$count" -gt 0 ]; then has=true; else has=false; fi
+          echo "has_handoff=$has" >> "$GITHUB_OUTPUT"
+          echo "Fresh Portal handoffs: $count (has_handoff=$has); PORTAL_SCHEDULED_ENABLED='${PORTAL_SCHEDULED_ENABLED}' (blank means on)"
 
       - name: Upload fresh Portal handoff
         id: handoff
@@ -204,9 +223,11 @@ jobs:
           ((github.event_name == 'workflow_dispatch' && !inputs.plt_invoice_preview && inputs.portal_mode != 'disabled') ||
            (github.event_name == 'schedule' && vars.PORTAL_SCHEDULED_ENABLED != '0' &&
             needs.gmail-automations.outputs.has_handoff == 'true')) }}
-    # Trial week (to PORTAL_SCHEDULED_TRIAL_UNTIL below): submissions run without
-    # the protected `portal-submission` environment's approval. To restore the
-    # approval, use this expression instead:
+    # Submissions (hourly and manual) run without the protected
+    # `portal-submission` environment's approval, as signed off after the
+    # November 2026 trial week. Hourly runs submit by default; set the
+    # repository variable PORTAL_SCHEDULED_ENABLED to 0 to stop them. To
+    # restore manual approval, use this expression instead:
     #   ${{ github.event_name == 'workflow_dispatch' && (inputs.portal_mode == 'submit-one' || inputs.portal_mode == 'submit-fresh') && 'portal-submission' || 'production' }}
     environment: production
     permissions:
@@ -233,16 +254,20 @@ jobs:
           path: ${{ runner.temp }}/portal-handoff
           run-id: ${{ inputs.portal_run_id || github.run_id }}
           github-token: ${{ github.token }}
+      - name: Write recovery Portal handoff
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.portal_manifest != '' }}
+        env:
+          PORTAL_MANIFEST: ${{ inputs.portal_manifest }}
+          PORTAL_HANDOFF_DIR: ${{ runner.temp }}/portal-handoff
+        run: node scripts/gmail-automations/write-recovery-manifest.mjs
       - name: Run ISC Portal automation
         env:
           PORTAL_RUN_MODE: ${{ github.event_name == 'schedule' && 'scheduled' || inputs.portal_mode }}
           PORTAL_PO: ${{ inputs.portal_po }}
           PORTAL_HANDOFF_DIR: ${{ runner.temp }}/portal-handoff
           PORTAL_TRACE_DIR: ${{ runner.temp }}/portal-trace
+          # Hourly runs submit fresh handoffs unless this is 0 (kill switch).
           PORTAL_SCHEDULED_ENABLED: ${{ vars.PORTAL_SCHEDULED_ENABLED }}
-          # Hourly runs submit fresh handoffs automatically up to and including
-          # this date (Europe/London) unless PORTAL_SCHEDULED_ENABLED is 0 or 1.
-          PORTAL_SCHEDULED_TRIAL_UNTIL: '2026-11-21'
           PORTAL_USERNAME: ${{ secrets.PORTAL_USERNAME }}
           PORTAL_PASSWORD: ${{ secrets.PORTAL_PASSWORD }}
           PORTAL_TOTP_SECRET: ${{ secrets.PORTAL_TOTP_SECRET }}

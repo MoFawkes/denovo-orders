@@ -129,10 +129,12 @@ Settings > Secrets and variables > Actions > New repository secret, for each of:
 | `PORTAL_PASSWORD` | ISC Portal password |
 | `PORTAL_TOTP_SECRET` | Base32 authenticator seed, not a current six-digit code |
 
-Create a GitHub environment named **`portal-submission`** with required
-reviewers before using `submit-one` or the default `submit-fresh` mode. Leave the repository variable
-`PORTAL_SCHEDULED_ENABLED` absent or `0` during rollout; set it to `1` only
-after the duplicate/no-op and crash-after-submit exercises are signed off.
+Hourly runs submit fresh Portal handoffs automatically (signed off after the
+November 2026 trial week). The repository variable `PORTAL_SCHEDULED_ENABLED`
+is a kill switch: set it to `0` to stop hourly submission; leave it absent or
+`1` otherwise. A `portal-submission` environment with required reviewers
+exists for restoring manual approval (see the comment on the
+`portal-submission` job in the workflow); it is not currently used.
 
 The sample-approval/booking secrets are existing shared secrets already
 configured on the Supabase edge functions (previously only known to the
@@ -160,13 +162,11 @@ Portal or the submission state (it needs that PO's handoff, so pass
 `portal_run_id` if the handoff came from an earlier run); `submit-saved`
 finishes one PO whose cartons are already saved in the Portal but not submitted
 (it adds no cartons, checks the saved count against the handoff, then validates,
-saves, submits, downloads and emails); `submit-one` requires an exact PO, and the default `submit-fresh` processes handoffs created in the current run; both require approval
-through the protected environment. Use the read-only modes before enabling submission. Scheduled Portal
-submission runs when `PORTAL_SCHEDULED_ENABLED=1`, never when it is `0`, and
-otherwise only up to the `PORTAL_SCHEDULED_TRIAL_UNTIL` date set in the workflow
-(a one-week trial to 21 November 2026, during which the Portal job also skips the
-`portal-submission` approval). The scheduled Portal job only starts when the run
-produced a fresh handoff.
+saves, submits, downloads and emails); `submit-one` requires an exact PO, and
+the default `submit-fresh` processes handoffs created in the current run (or,
+with `portal_run_id`, an earlier run's handoffs). Scheduled Portal submission
+is on unless `PORTAL_SCHEDULED_ENABLED=0`, and the scheduled Portal job only
+starts when the run produced a fresh handoff.
 
 ## Ongoing
 
