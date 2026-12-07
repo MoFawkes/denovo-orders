@@ -407,6 +407,11 @@ from row statuses, excluding paid/settled rows; stale section references are
 not used. Removing paid rows or section headings does not require restoring
 the grouped layout.
 
+Every run also recolours each Status cell from its status: red for OVERDUE
+(including `OVERDUE / DISPUTED` and immediate-terms rows), amber for DUE,
+green for UPCOMING. PAID/SETTLED cells keep their manual formatting. Without
+this, rows aged in place kept the colour they were inserted with.
+
 New Portal packing tasks carry an `Invoice lines:` JSON line with exact
 per-SKU quantities, descriptions and unit prices in pence, supporting multiple
 prices on one invoice. Legacy tasks with one PPU still work. For an older

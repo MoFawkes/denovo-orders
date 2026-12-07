@@ -528,6 +528,20 @@ export function fridayOfWeek(today) {
   return addDays(today, 4 - weekday);
 }
 
+const rgb = (hex) => ({ red: parseInt(hex.slice(0, 2), 16) / 255, green: parseInt(hex.slice(2, 4), 16) / 255, blue: parseInt(hex.slice(4, 6), 16) / 255 });
+const STATUS_COLOURS = {
+  overdue: { text: rgb('C00000'), fill: rgb('FCE4E4') },
+  due: { text: rgb('B45F06'), fill: rgb('FDF0DC') },
+  upcoming: { text: rgb('375623'), fill: rgb('E4EFE0') },
+};
+// Red = overdue (incl. OVERDUE / DISPUTED), amber = due this Friday,
+// green = not yet due. PAID/SETTLED cells keep their manual formatting.
+export function statusColours(status) {
+  const text = cellText(status).toUpperCase();
+  return text.startsWith('OVERDUE') ? STATUS_COLOURS.overdue : text === 'DUE' ? STATUS_COLOURS.due
+    : text === 'UPCOMING' ? STATUS_COLOURS.upcoming : null;
+}
+
 // Whole-row moves preserve the statement's formatting, notes and credit rows.
 // Only unpaid numeric invoices with dated terms are aged; immediate credits
 // stay in their existing section. All moves and formula changes are atomic.
@@ -564,6 +578,17 @@ export function planStatementAgeing(grid, { today, sheetId }) {
   const updates = rows.flatMap((row, idx) => /^subtotal.*overdue/i.test(cellText(row[0])) && !/immediate/i.test(cellText(row[0]))
     ? [{ range: `A${idx + 1}`, values: [['Subtotal — Overdue']], raw: true }] : []);
   for (const row of changes) updates.push({ range: `F${rows.indexOf(row) + 1}`, values: [[row[5]]], raw: true });
+  // Colour every status cell from its status so moved/aged rows never keep
+  // the colour they were inserted with. Runs after the moves above.
+  rows.forEach((row, idx) => {
+    const colours = statusColours(row[5]);
+    if (!colours || !cellText(row[0]) || typeof row[3] !== 'number') return;
+    requests.push({ repeatCell: {
+      range: { sheetId, startRowIndex: idx, endRowIndex: idx + 1, startColumnIndex: 5, endColumnIndex: 6 },
+      cell: { userEnteredFormat: { backgroundColor: colours.fill, textFormat: { foregroundColor: colours.text, bold: true } } },
+      fields: 'userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.foregroundColor,userEnteredFormat.textFormat.bold',
+    } });
+  });
   updates.push(...planStatementUpdate(rows, [], { today }).updates);
   return { requests, updates, rows };
 }

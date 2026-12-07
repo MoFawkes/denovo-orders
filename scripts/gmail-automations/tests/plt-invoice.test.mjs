@@ -15,6 +15,7 @@ import {
   helveticaWidth,
   packingInvoiceLines,
   planStatementAgeing,
+  statusColours,
   remittanceFriday,
   fridayOfWeek,
   buildStatementCsv,
@@ -267,10 +268,11 @@ test('statement ageing moves whole rows and changes statuses at due-date boundar
   grid[10][4] = '02-10-2026'; // previous Friday, moves from due soon to overdue
   grid[12][4] = '09-10-2026'; // this Friday is included, moves to due soon
   const plan = planStatementAgeing(grid, { today: '2026-10-08', sheetId: 123 });
-  assert.equal(plan.requests.length, 3);
+  const moves = plan.requests.filter((r) => r.moveDimension);
+  assert.equal(moves.length, 3);
   // Apply every planned move to the original grid to verify Sheets indices.
   const actual = structuredClone(grid);
-  for (const { moveDimension: move } of plan.requests) {
+  for (const { moveDimension: move } of moves) {
     const [row] = actual.splice(move.source.startIndex, 1);
     actual.splice(move.destinationIndex > move.source.startIndex ? move.destinationIndex - 1 : move.destinationIndex, 0, row);
     assert.equal(move.source.sheetId, 123);
@@ -284,12 +286,29 @@ test('statement ageing moves whole rows and changes statuses at due-date boundar
   assert.ok(plan.updates.some((u) => u.values[0][0] === 'Subtotal — Overdue'));
 });
 
+test('ageing colours each status cell from its status, after moves', () => {
+  const grid = statementGrid();
+  grid[10][4] = '02-10-2026';
+  const plan = planStatementAgeing(grid, { today: '2026-10-08', sheetId: 7 });
+  const formats = plan.requests.filter((r) => r.repeatCell);
+  assert.ok(plan.requests.findIndex((r) => r.repeatCell) > plan.requests.findLastIndex((r) => r.moveDimension));
+  const colourOf = (invoice) => formats.find((r) => r.repeatCell.range.startRowIndex === plan.rows.findIndex((row) => row[0] === invoice))?.repeatCell;
+  for (const [invoice, status] of [[247, 'OVERDUE'], [273, 'UPCOMING']]) {
+    const cell = colourOf(invoice);
+    assert.equal(cell.range.startColumnIndex, 5);
+    assert.equal(cell.range.sheetId, 7);
+    assert.deepEqual(cell.cell.userEnteredFormat.textFormat.foregroundColor, statusColours(status).text);
+  }
+  assert.ok(statusColours('OVERDUE / DISPUTED'));
+  assert.equal(statusColours('PAID'), null);
+});
+
 test('ageing is idempotent and excludes paid invoices from outstanding totals', () => {
   const grid = statementGrid();
   grid[13][5] = 'PAID';
   const first = planStatementAgeing(grid, { today: '2026-10-08', sheetId: 1 });
   const again = planStatementAgeing(first.rows, { today: '2026-10-08', sheetId: 1 });
-  assert.equal(again.requests.length, 0);
+  assert.equal(again.requests.filter((r) => r.moveDimension).length, 0);
   assert.equal(again.rows.find((row) => row[0] === 273)[5], 'PAID');
   assert.ok(again.updates.some((u) => String(u.values[0][0]).includes('SUMIFS')));
 });
@@ -301,7 +320,7 @@ test('invalid due dates stop ageing, while removed section headings select the f
   const missingSection = statementGrid().filter((row) => row[0] !== 'Subtotal — Due Soon');
   missingSection.find((row) => row[0] === 272)[4] = '02-10-2026';
   const flat = planStatementAgeing(missingSection, { today: '2026-10-01', sheetId: 1 });
-  assert.deepEqual(flat.requests, []);
+  assert.deepEqual(flat.requests.filter((r) => !r.repeatCell), []);
   assert.equal(flat.rows.find(row => row[0] === 272)[5], 'DUE');
 });
 
@@ -324,7 +343,13 @@ test('flat statement ages in place, preserves corrected amounts/dates and rebuil
   const before = structuredClone(grid);
   const plan = planStatementAgeing(grid, { today: '2026-11-10', sheetId: 1 });
   assert.deepEqual(grid, before);
-  assert.deepEqual(plan.requests, []);
+  assert.deepEqual(plan.requests.filter((r) => !r.repeatCell), []);
+  // Statuses change in place, so every status cell is recoloured to match:
+  // the immediate-terms 258 and the aged 273 alike (red/amber), paid untouched.
+  const colour = idx => plan.requests.find(r => r.repeatCell.range.startRowIndex === idx)?.repeatCell.cell.userEnteredFormat.textFormat.foregroundColor;
+  assert.deepEqual(colour(6), statusColours('OVERDUE').text);
+  assert.deepEqual(colour(7), statusColours('DUE').text);
+  assert.equal(colour(10), undefined);
   assert.deepEqual(plan.rows.map(row => row[0]), grid.map(row => row[0]));
   for (let i = 6; i <= 10; i++) assert.deepEqual(plan.rows[i].slice(0, 5), grid[i].slice(0, 5));
   assert.equal(plan.rows[7][5], 'DUE');
