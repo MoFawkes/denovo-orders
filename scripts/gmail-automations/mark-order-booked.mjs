@@ -21,6 +21,7 @@ import {
   createTask,
 } from './lib/google.mjs';
 import { extractJson } from './lib/claude.mjs';
+import { parseHannahConfirmation } from './lib/plt-booking.mjs';
 
 const LABEL = {
   BOOKINGS: 'Label_4206137110983180361',
@@ -120,7 +121,7 @@ async function processThread(accessToken, apiKey, thread) {
 
   let result;
   try {
-    result = await extractJson({
+    result = parseHannahConfirmation({ from, subject, body }) ?? await extractJson({
       apiKey,
       system: SYSTEM_PROMPT,
       prompt: `From: ${from}\nSubject: ${subject}\n\nBody:\n${body}`,
