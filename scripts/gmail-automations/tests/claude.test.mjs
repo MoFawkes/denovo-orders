@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractJson } from '../lib/claude.mjs';
-import { isDocketResponse } from '../lib/docket-extraction.mjs';
+import { docketSchema, isDocketResponse } from '../lib/docket-extraction.mjs';
 
 test('retries once when Anthropic returns an empty text response', async () => {
   const originalFetch = globalThis.fetch;
@@ -41,7 +41,7 @@ test('reports stop reason and content types after two non-JSON responses', async
 });
 
 
-const options = { apiKey: 'test', system: 'test', prompt: 'test', validate: isDocketResponse };
+const options = { apiKey: 'test', system: 'test', prompt: 'test', schema: docketSchema, validate: isDocketResponse };
 const answer = (text, stop_reason = 'end_turn') => Response.json({ content: [{ type: 'text', text }], stop_reason });
 
 test('retries malformed arrays and invalid carton fields before accepting a valid response', async (t) => {
@@ -59,7 +59,9 @@ test('retries malformed arrays and invalid carton fields before accepting a vali
 test('rejects partial output and stops after three attempts', async (t) => {
   const limits = [];
   t.mock.method(globalThis, 'fetch', async (_, request) => {
-    limits.push(JSON.parse(request.body).max_tokens);
+    const body = JSON.parse(request.body);
+    assert.deepEqual(body.output_config.format, { type: 'json_schema', schema: docketSchema });
+    limits.push(body.max_tokens);
     return answer('{"dockets":[]}', 'max_tokens');
   });
   await assert.rejects(extractJson({ ...options, maxTokens: 4096 }), /after 3 attempts: truncated JSON/);

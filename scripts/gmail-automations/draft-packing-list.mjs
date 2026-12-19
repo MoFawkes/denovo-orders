@@ -50,6 +50,7 @@ import { buildPortalCsvFromBuyerReference } from './lib/buyer-reference.mjs';
 import {
   docketExtractionProblems,
   isDocketResponse,
+  docketSchema,
   needsQuantityRetry,
   selectBetterExtraction,
 } from './lib/docket-extraction.mjs';
@@ -168,8 +169,9 @@ async function processNewThread(ctx, thread) {
       system: SYSTEM_PROMPT,
       prompt: `These ${images.length} photo(s) are docket sheets from one delivery. Extract the packing data.`,
       images,
+      schema: docketSchema,
       validate: isDocketResponse,
-      maxTokens: 4096,
+      maxTokens: 8192,
     });
   } catch (err) {
     console.error(`  vision extraction failed for thread ${thread.id}: ${err.message}`);
@@ -199,8 +201,9 @@ async function processNewThread(ctx, thread) {
           'Inspect every handwritten carton quantity and its size column again, including any faint or partially obscured number. ' +
           'Do not force the carton list to match the written totals and do not guess; return the same JSON shape with what is actually visible.',
         images,
+        schema: docketSchema,
         validate: isDocketResponse,
-        maxTokens: 4096,
+        maxTokens: 8192,
       });
       const selected = selectBetterExtraction(result, retry);
       if (selected === retry) {

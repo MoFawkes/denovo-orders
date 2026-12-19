@@ -16,7 +16,7 @@ const MODEL = 'claude-haiku-4-5-20251001';
 
 // `images`: optional array of { mediaType, data } (base64, no data: prefix)
 // sent as vision inputs ahead of the prompt text.
-export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, model = MODEL, images = [], documents = [], validate = null }) {
+export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, model = MODEL, images = [], documents = [], validate = null, schema = null }) {
   const content = [
     ...documents.map((document) => ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: document.data } })),
     ...images.map((img) => ({
@@ -39,6 +39,7 @@ export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, mo
         model,
         max_tokens: maxTokens,
         system,
+        ...(schema && { output_config: { format: { type: 'json_schema', schema } } }),
         messages: [{ role: 'user', content }],
       }),
     });

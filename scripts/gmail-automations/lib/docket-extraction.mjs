@@ -1,5 +1,34 @@
 import { validateDocket } from './domain.mjs';
 
+function record(properties) {
+  return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
+}
+
+const nullableText = { type: ['string', 'null'] };
+const nullableCount = { type: ['integer', 'null'] };
+
+export const docketSchema = record({
+  dockets: {
+    type: 'array',
+    items: record({
+      docket_no: nullableText,
+      po: nullableText,
+      style_no: nullableText,
+      sku: nullableText,
+      colour: nullableText,
+      cartons: {
+        type: 'array',
+        items: record({ size: { type: 'string' }, qty: { type: 'integer' }, small: { type: 'boolean' } }),
+      },
+      written_total: nullableCount,
+      written_boxes: nullableCount,
+      written_small_boxes: nullableCount,
+      unreadable: { type: 'boolean' },
+      problem: nullableText,
+    }),
+  },
+});
+
 // Leave unreadable photos and quantity discrepancies to the existing review path.
 export function isDocketResponse(result) {
   return Array.isArray(result?.dockets) && result.dockets.every((docket) => {
