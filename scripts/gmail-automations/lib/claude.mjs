@@ -16,7 +16,7 @@ const MODEL = 'claude-haiku-4-5-20251001';
 
 // `images`: optional array of { mediaType, data } (base64, no data: prefix)
 // sent as vision inputs ahead of the prompt text.
-export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, model = MODEL, images = [], documents = [] }) {
+export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, model = MODEL, images = [], documents = [], validate = null, schema = null }) {
   const content = [
     ...documents.map((document) => ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: document.data } })),
     ...images.map((img) => ({
@@ -26,8 +26,8 @@ export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, mo
     { type: 'text', text: prompt },
   ];
 
-  let lastResponse = null;
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  const attempts = validate ? 3 : 2;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const res = await fetch(API_URL, {
       method: 'POST',
       headers: {
@@ -39,13 +39,14 @@ export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, mo
         model,
         max_tokens: maxTokens,
         system,
+        ...(schema && { output_config: { format: { type: 'json_schema', schema } } }),
         messages: [{ role: 'user', content }],
       }),
     });
 
     if (!res.ok) {
       const errorBody = await res.text();
-      if (attempt < 2 && (res.status === 429 || res.status >= 500)) continue;
+      if (attempt < attempts && (res.status === 429 || res.status >= 500)) continue;
       throw new Error(`Anthropic API error: ${res.status} ${errorBody}`);
     }
 
@@ -54,19 +55,29 @@ export async function extractJson({ apiKey, system, prompt, maxTokens = 1024, mo
       ?.filter((block) => block.type === 'text')
       .map((block) => block.text ?? '')
       .join('') ?? '';
-    const match = responseText.match(/\{[\s\S]*\}/);
-    if (match) return JSON.parse(match[0]);
+    // Never salvage a nested object from a partial packing list.
+    const candidate = validate ? responseText.trim() : responseText.match(/\{[\s\S]*\}/)?.[0];
+    let reason = 'missing JSON';
+    if (json.stop_reason === 'max_tokens') {
+      reason = 'truncated JSON';
+      if (validate) maxTokens = Math.min(maxTokens * 2, 16384);
+    } else if (candidate) {
+      let parsed;
+      try {
+        parsed = JSON.parse(candidate);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        reason = 'malformed JSON';
+      }
+      if (parsed !== undefined) {
+        if (!validate || validate(parsed)) return parsed;
+        reason = 'invalid JSON structure';
+      }
+    }
 
-    lastResponse = {
-      stopReason: json.stop_reason ?? 'unknown',
-      contentTypes: json.content?.map((block) => block.type) ?? [],
-      text: responseText.slice(0, 500),
-    };
-    if (attempt < 2) console.warn(`Anthropic returned no JSON (stop_reason=${lastResponse.stopReason}); retrying once.`);
+    const types = json.content?.map((block) => block.type).join(',') || 'none';
+    const details = `${reason}; stop_reason=${json.stop_reason ?? 'unknown'}; content_types=${types}`;
+    if (attempt === attempts) throw new Error(`Extraction failed after ${attempts} attempts: ${details}`);
+    console.warn(`Extraction attempt ${attempt}/${attempts}: ${details}; retrying.`);
   }
-
-  throw new Error(
-    `Model did not return JSON after 2 attempts. stop_reason=${lastResponse?.stopReason}; ` +
-    `content_types=${lastResponse?.contentTypes.join(',') || 'none'}; raw output: ${lastResponse?.text ?? ''}`,
-  );
 }
