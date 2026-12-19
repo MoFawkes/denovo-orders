@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractJson } from '../lib/claude.mjs';
+import { isDocketResponse } from '../lib/docket-extraction.mjs';
 
 test('retries once when Anthropic returns an empty text response', async () => {
   const originalFetch = globalThis.fetch;
@@ -39,7 +40,6 @@ test('reports stop reason and content types after two non-JSON responses', async
   }
 });
 
-import { isDocketResponse } from '../lib/docket-extraction.mjs';
 
 const options = { apiKey: 'test', system: 'test', prompt: 'test', validate: isDocketResponse };
 const answer = (text, stop_reason = 'end_turn') => Response.json({ content: [{ type: 'text', text }], stop_reason });
