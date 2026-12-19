@@ -1,5 +1,20 @@
 import { validateDocket } from './domain.mjs';
 
+// Leave unreadable photos and quantity discrepancies to the existing review path.
+export function isDocketResponse(result) {
+  return Array.isArray(result?.dockets) && result.dockets.every((docket) => {
+    if (typeof docket?.unreadable !== 'boolean') return false;
+    if (docket.unreadable) return true;
+    return ['po', 'sku', 'style_no', 'colour', 'docket_no'].every((key) =>
+      docket[key] == null || typeof docket[key] === 'string') &&
+      ['written_total', 'written_boxes', 'written_small_boxes'].every((key) =>
+        docket[key] === null || (Number.isSafeInteger(docket[key]) && docket[key] >= 0)) &&
+      Array.isArray(docket.cartons) && docket.cartons.every((carton) =>
+        typeof carton?.size === 'string' && carton.size.trim() !== '' &&
+        Number.isSafeInteger(carton.qty) && carton.qty > 0 && typeof carton.small === 'boolean');
+  });
+}
+
 export function docketExtractionProblems(result) {
   const dockets = result?.dockets ?? [];
   const problems = [];
