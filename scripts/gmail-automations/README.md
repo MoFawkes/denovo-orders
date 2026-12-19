@@ -152,7 +152,10 @@ still read real Gmail, Drive, Tasks, and Supabase data, but every label, reply,
 task, upload, edge-function mutation, database mutation, and checkpoint write
 is replaced by a `[dry-run]` log line.
 
-Portal rollout is deliberately separate from `dry_run`: `validate-config`
+Packing-list previews validate the buyer CSV and log carton and unit counts.
+They ignore invoice_start and legacy invoice numbers, never allocate an invoice,
+save a buyer reference, complete an order or create a Portal handoff. Dry runs
+skip Portal submission modes. Read-only Portal checks remain available: `validate-config`
 does not open a browser; `login-smoke` stops after MFA; `navigate-only` opens
 the PO without changing it; `deliver-only` re-downloads the labels and Portal
 packing list for one already-Submitted PO and emails them, without changing the
