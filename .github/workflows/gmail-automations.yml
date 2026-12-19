@@ -116,7 +116,7 @@ jobs:
 
       - name: Upload fresh Portal handoff
         id: handoff
-        if: ${{ steps.draft.outcome == 'success' }}
+        if: ${{ steps.draft.outcome == 'success' && env.DRY_RUN != '1' }}
         uses: actions/upload-artifact@v4
         with:
           name: portal-handoff
@@ -201,7 +201,8 @@ jobs:
     needs: gmail-automations
     if: >-
       ${{ always() && needs.gmail-automations.outputs.draft_result == 'success' &&
-          ((github.event_name == 'workflow_dispatch' && !inputs.plt_invoice_preview && inputs.portal_mode != 'disabled') ||
+          ((github.event_name == 'workflow_dispatch' && !inputs.plt_invoice_preview && inputs.portal_mode != 'disabled' &&
+            (!inputs.dry_run || contains(fromJSON('["validate-config","login-smoke","navigate-only","deliver-only"]'), inputs.portal_mode))) ||
            (github.event_name == 'schedule' && vars.PORTAL_SCHEDULED_ENABLED != '0' &&
             needs.gmail-automations.outputs.has_handoff == 'true')) }}
     # Trial week (to PORTAL_SCHEDULED_TRIAL_UNTIL below): submissions run without

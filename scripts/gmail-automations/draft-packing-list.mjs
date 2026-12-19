@@ -354,7 +354,9 @@ async function resolveBuyerReference(ctx, full, payload) {
       const buffer = await getAttachment(ctx.accessToken, message.id, attachment.attachmentId);
       try {
         const portalCsv = buildPortalCsvFromBuyerReference({ csvText: buffer.toString('utf8'), po: payload.po, groups: payload.groups });
-        await ctx.database('buyer-reference-save', { po: payload.po, csvText: buffer.toString('utf8') });
+        if (process.env.DRY_RUN !== '1') {
+          await ctx.database('buyer-reference-save', { po: payload.po, csvText: buffer.toString('utf8') });
+        }
         return { buffer, portalCsv };
       } catch (error) {
         lastError = error;
@@ -403,7 +405,6 @@ async function requestBuyerReference(ctx, thread, full, payload, error) {
   return { outcome: 'awaiting_csv' };
 }
 async function allocateInvoice(database, threadId) {
-  if (process.env.DRY_RUN === '1') return String(process.env.INVOICE_START || '256');
   const startAt = String(process.env.INVOICE_START ?? '').trim();
   if (startAt && !/^\d+$/.test(startAt)) throw new Error('INVOICE_START must be a positive integer');
   const result = await database('invoice-allocate', {
@@ -414,10 +415,17 @@ async function allocateInvoice(database, threadId) {
   return String(result.invoice);
 }
 
-async function finalisePortalHandoff(ctx, thread, full, payload, manualInvoice = null) {
+export async function finalisePortalHandoff(ctx, thread, full, payload, manualInvoice = null) {
   const { accessToken, database, labels } = ctx;
   const buyerReference = await resolveBuyerReference(ctx, full, payload);
   if (!buyerReference.portalCsv) return requestBuyerReference(ctx, thread, full, payload, buyerReference.error);
+  // Both fresh and resumed threads must stop before any invoice, manifest or completion.
+  if (process.env.DRY_RUN === '1') {
+    const cartons = payload.groups.flatMap((group) => group.cartons);
+    const units = cartons.reduce((sum, carton) => sum + Number(carton.qty), 0);
+    console.log(`[dry-run] Validated PO ${payload.po}: ${cartons.length} cartons, ${units} units. No invoice assigned.`);
+    return { outcome: 'preview' };
+  }
   const invoice = manualInvoice ?? await allocateInvoice(database, thread.id);
   const poDisplay = payload.po.replace(/^0+/, '');
   const groups = payload.groups.map((group) => ({
@@ -612,6 +620,7 @@ async function main() {
   let waitingForBooking = 0;
   let waitingForSample = 0;
   let waitingForCsv = 0;
+  let previews = 0;
   let created = 0;
   let flagged = 0;
   let failed = 0;
@@ -624,7 +633,8 @@ async function main() {
       console.error(`  thread ${thread.id} failed: ${error.message}`);
       result = { outcome: 'failed' };
     }
-    if (result.outcome === 'created') { created++; console.log(`  -> ${result.name}`); }
+    if (result.outcome === 'preview') previews++;
+    else if (result.outcome === 'created') { created++; console.log(`  -> ${result.name}`); }
     else if (result.outcome === 'awaiting_booking') waitingForBooking++;
     else if (result.outcome === 'awaiting_sample') waitingForSample++;
     else if (result.outcome === 'awaiting_csv') waitingForCsv++;
@@ -646,7 +656,8 @@ async function main() {
       console.error(`  thread ${thread.id} failed: ${error.message}`);
       result = { outcome: 'failed' };
     }
-    if (result.outcome === 'created') { created++; console.log(`  -> ${result.name}`); }
+    if (result.outcome === 'preview') previews++;
+    else if (result.outcome === 'created') { created++; console.log(`  -> ${result.name}`); }
     else if (result.outcome === 'awaiting_booking') waitingForBooking++;
     else if (result.outcome === 'awaiting_sample') waitingForSample++;
     else if (result.outcome === 'awaiting_csv') waitingForCsv++;
@@ -656,6 +667,7 @@ async function main() {
 
   console.log('');
   console.log('Summary:');
+  if (previews) console.log('  Packing lists previewed: ' + previews);
   console.log(`  Portal handoffs created: ${created}`);
   console.log(`  Legacy recovery queue: ${waitingForBooking}`);
   console.log(`  Waiting for Sample Approved: ${waitingForSample}`);
